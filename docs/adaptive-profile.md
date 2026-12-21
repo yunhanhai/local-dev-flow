@@ -1,6 +1,6 @@
 # 项目自适应档案
 
-`skills/local-dev-flow/scripts/adapt.mjs` 为重复使用开发流程的项目保留一份本机档案。它只统计明确记录的任务焦点和结果，给下一次任务提示重复出现的范围、验收或环境问题。档案不进入项目 Git，也不联网。
+`skills/local-dev-flow/scripts/adapt.mjs` 为重复使用开发流程的项目保留一份本机档案。它只统计明确记录的任务焦点和结果，给下一次任务提示重复出现的范围、验收或环境问题。档案不进入项目 Git，也不联网。Git 项目按 `origin` 远端地址的哈希定位档案，因此不同 worktree 会共享记录；没有远端时按本机项目路径定位。
 
 ## 与本机 Claude Code 规则的关系
 
@@ -39,7 +39,7 @@ node scripts/adapt.mjs record --project . --focus scope,existing-changes --outco
 node scripts/adapt.mjs clear --project .
 ```
 
-可用 focus 为 `scope`、`verification`、`existing-changes`、`ambiguity`、`environment` 和 `storage`。脚本只写入用户状态目录：Windows 默认是 `%LOCALAPPDATA%\agent-skills\local-dev-flow\projects\`，其他平台使用 `$XDG_STATE_HOME/agent-skills/local-dev-flow/projects/`，未设置时为 `~/.local/state/...`。可用 `AGENT_SKILL_STATE_DIR` 覆盖。
+可用 focus 为 `scope`、`verification`、`existing-changes`、`ambiguity`、`environment` 和 `storage`。脚本只写入用户状态目录：Windows 默认是 `%LOCALAPPDATA%\agent-skills\local-dev-flow\projects\`，其他平台使用 `$XDG_STATE_HOME/agent-skills/local-dev-flow/projects/`，未设置时为 `~/.local/state/...`。Codex 可在 `config.toml` 的 `[shell_environment_policy.set]` 中将 `AGENT_SKILL_STATE_DIR` 指向集中状态根目录，例如 `D:\myTool\agent-skills\state`。脚本会在其下按 Skill 名和项目哈希分开保存。
 
 ## 适用边界
 

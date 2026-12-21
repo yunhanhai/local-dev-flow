@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { appendFile, mkdir, readFile, stat, unlink } from 'node:fs/promises';
 import { homedir } from 'node:os';
@@ -43,7 +44,18 @@ export function projectPath(value = '.') {
 }
 
 export function projectId(project) {
-  return createHash('sha256').update(projectPath(project), 'utf8').digest('hex');
+  const path = projectPath(project);
+  let identity;
+  try {
+    identity = execFileSync('git', ['-C', path, 'remote', 'get-url', 'origin'], {
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+      timeout: 3000,
+    }).trim();
+  } catch {
+    identity = '';
+  }
+  return createHash('sha256').update(identity ? `remote:${identity}` : `path:${path}`, 'utf8').digest('hex');
 }
 
 export function statePath(project = '.', env = process.env) {
