@@ -1,0 +1,5 @@
+scratch/
+artifacts/
+node_modules/
+*.tgz
+.agents/skills/local-dev-flow

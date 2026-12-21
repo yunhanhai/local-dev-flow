@@ -1,0 +1,4 @@
+interface:
+  display_name: "Local Dev Flow"
+  short_description: "理解需求、锁定改动范围，按验收条件完成本地开发并验证交付结果"
+  default_prompt: "使用 $local-dev-flow 完成这个开发任务：先对齐需求和验收条件，保留已有修改，再实施并验证。"
