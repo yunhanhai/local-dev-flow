@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdir, mkdtemp, readdir } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, rm, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import {
   buildProfile,
@@ -60,4 +61,23 @@ test('projects with the same Git origin share an adaptive profile', async () => 
   const profile = await buildProfile({ project: second, env });
   assert.equal(profile.events, 1);
   assert.equal(profile.state_file, (await buildProfile({ project: first, env })).state_file);
+});
+
+test('installed directory link supports CLI record, profile and clear', async (t) => {
+  const { project, env } = await fixture();
+  t.after(async () => {
+    await rm(project, { recursive: true, force: true });
+    await rm(env.AGENT_SKILL_STATE_DIR, { recursive: true, force: true });
+  });
+  const source = fileURLToPath(new URL('../skills/local-dev-flow/', import.meta.url));
+  const installed = join(project, 'installed-skill');
+  await symlink(source, installed, process.platform === 'win32' ? 'junction' : 'dir');
+  const script = join(installed, 'scripts', 'adapt.mjs');
+  const run = (...args) => JSON.parse(execFileSync(process.execPath, [script, ...args, '--project', project], { env, encoding: 'utf8' }));
+  assert.equal(run('record', '--focus', 'verification', '--outcome', 'partial').status, 'recorded');
+  const profile = run('profile', '--json');
+  assert.equal(profile.events, 1);
+  assert.equal(profile.priorities[0].focus, 'verification');
+  assert.equal(run('clear').status, 'cleared');
+  assert.equal(run('profile', '--json').events, 0);
 });
