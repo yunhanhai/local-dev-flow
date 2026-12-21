@@ -1,0 +1,46 @@
+# 项目自适应档案
+
+`skills/local-dev-flow/scripts/adapt.mjs` 为重复使用开发流程的项目保留一份本机档案。它只统计明确记录的任务焦点和结果，给下一次任务提示重复出现的范围、验收或环境问题。档案不进入项目 Git，也不联网。
+
+## 与本机 Claude Code 规则的关系
+
+本机 `~/.claude/CLAUDE.md`、项目级规则、用户当前指令和已有 Hooks 优先于这个 Skill。当前本机已经有 `continuous-learning-v2`、`verification-loop` 等能力，因此：
+
+- `continuous-learning-v2` 继续负责会话观察、project-scoped instinct 和演化，不由本档案重复安装观察 Hook。
+- `verification-loop` 或项目自己的测试流程继续负责实际验证，本档案不把记录结果当成测试通过证明。
+- 本档案只补充“这个项目反复在哪个开发焦点上出现 partial/blocked”这一层信号。
+
+Claude Code 推荐使用项目级安装并显式调用 `$local-dev-flow`，避免改写全局 `CLAUDE.md`、`~/.claude/rules`、Hook 或已有同名能力。Codex 的项目级安装保持原有默认路径。
+
+## 安装宿主
+
+默认安装到 Codex 项目的 `.agents/skills/local-dev-flow`：
+
+```powershell
+node scripts/install.mjs --project "D:\path\to\project"
+```
+
+Claude Code 使用同一份 Skill，但目标目录改为 `.claude/skills/local-dev-flow`：
+
+```powershell
+node scripts/install.mjs --project "D:\path\to\project" --host claude
+```
+
+停用时使用相同的 `--project` 和 `--host`。脚本只创建或移除指向本仓库的项目级目录链接，不修改全局配置。已有普通目录或其他来源的链接会拒绝覆盖。
+
+## 命令
+
+从 Skill 目录运行：
+
+```powershell
+node scripts/adapt.mjs profile --project .
+node scripts/adapt.mjs record --project . --focus verification --outcome partial
+node scripts/adapt.mjs record --project . --focus scope,existing-changes --outcome success
+node scripts/adapt.mjs clear --project .
+```
+
+可用 focus 为 `scope`、`verification`、`existing-changes`、`ambiguity`、`environment` 和 `storage`。脚本只写入用户状态目录：Windows 默认是 `%LOCALAPPDATA%\agent-skills\local-dev-flow\projects\`，其他平台使用 `$XDG_STATE_HOME/agent-skills/local-dev-flow/projects/`，未设置时为 `~/.local/state/...`。可用 `AGENT_SKILL_STATE_DIR` 覆盖。
+
+## 适用边界
+
+它是显式反馈驱动的提醒器，不能自动证明模型更快、改动更少或业务正确。连续出现同一类 `partial` 或 `blocked` 后，再把已经验证的做法沉淀到项目规则或本机 Claude Code 学习系统。一次失败不自动变成所有项目的全局规则。

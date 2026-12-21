@@ -3,3 +3,4 @@ artifacts/
 node_modules/
 *.tgz
 .agents/skills/local-dev-flow
+.claude/skills/local-dev-flow

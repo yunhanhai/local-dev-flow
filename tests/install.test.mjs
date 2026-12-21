@@ -67,9 +67,12 @@ test('project targeting defaults to cwd and rejects ambiguous options', () => {
   const root = join(workspace, 'target');
   assert.equal(projectTarget([], root), join(root, '.agents', 'skills', 'local-dev-flow'));
   assert.equal(projectTarget(['--project', 'nested project'], root), join(root, 'nested project', '.agents', 'skills', 'local-dev-flow'));
+  assert.equal(projectTarget(['--host', 'claude'], root), join(root, '.claude', 'skills', 'local-dev-flow'));
+  assert.equal(projectTarget(['--host', 'claude-code'], root), join(root, '.claude', 'skills', 'local-dev-flow'));
   assert.throws(() => projectTarget(['--global'], root), /用法/);
   assert.throws(() => projectTarget(['--project'], root), /用法/);
   assert.throws(() => projectTarget(['--project', '--global'], root), /用法/);
+  assert.throws(() => projectTarget(['--host', 'unknown'], root), /宿主必须/);
 });
 
 test('uninstall removes only the matching link and can be repeated', async () => {
@@ -111,6 +114,19 @@ test('CLI installs and uninstalls in a named project without touching configured
   assert.equal(run(uninstall, ['--project', root]).status, 'uninstalled');
   await assert.rejects(lstat(target), { code: 'ENOENT' });
   await assert.rejects(lstat(userDirectory), { code: 'ENOENT' });
+});
+
+test('CLI can install and uninstall a project-scoped Claude Code link', async () => {
+  const root = join(workspace, 'claude 项目');
+  await mkdir(root);
+  const install = fileURLToPath(new URL('../scripts/install.mjs', import.meta.url));
+  const uninstall = fileURLToPath(new URL('../scripts/uninstall.mjs', import.meta.url));
+  const run = (script, args) => JSON.parse(execFileSync(process.execPath, [script, ...args], { cwd: workspace, encoding: 'utf8' }));
+  assert.equal(run(install, ['--project', root, '--host', 'claude']).status, 'installed');
+  const target = join(root, '.claude', 'skills', 'local-dev-flow');
+  assert.equal((await lstat(target)).isSymbolicLink(), true);
+  assert.equal(run(uninstall, ['--project', root, '--host', 'claude']).status, 'uninstalled');
+  await assert.rejects(lstat(target), { code: 'ENOENT' });
 });
 
 test('CLI refuses a missing project without creating its tree', async () => {

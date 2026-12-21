@@ -4,11 +4,34 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 export const source = fileURLToPath(new URL('../skills/local-dev-flow', import.meta.url));
 
-export function projectTarget(args, cwd = process.cwd()) {
-  if (args.length && (args.length !== 2 || args[0] !== '--project' || !args[1] || args[1].startsWith('--'))) {
-    throw new Error('用法：node scripts/install.mjs [--project <项目目录>]；停用使用 scripts/uninstall.mjs。');
+export function parseInstallArgs(args) {
+  let project = '.';
+  let host = 'codex';
+  for (let index = 0; index < args.length; index += 1) {
+    const arg = args[index];
+    if (arg === '--project') {
+      if (!args[index + 1] || args[index + 1].startsWith('--')) {
+        throw new Error('用法：node scripts/install.mjs [--project <项目目录>] [--host codex|claude]；停用使用 scripts/uninstall.mjs。');
+      }
+      project = args[++index];
+    } else if (arg === '--host') {
+      if (!args[index + 1] || args[index + 1].startsWith('--')) {
+        throw new Error('用法：node scripts/install.mjs [--project <项目目录>] [--host codex|claude]；停用使用 scripts/uninstall.mjs。');
+      }
+      const value = args[++index].toLowerCase();
+      if (value === 'codex') host = 'codex';
+      else if (value === 'claude' || value === 'claude-code') host = 'claude';
+      else throw new Error('宿主必须是 codex 或 claude。');
+    } else {
+      throw new Error('用法：node scripts/install.mjs [--project <项目目录>] [--host codex|claude]；停用使用 scripts/uninstall.mjs。');
+    }
   }
-  return join(resolve(cwd, args[1] || '.'), '.agents', 'skills', 'local-dev-flow');
+  return { project, host };
+}
+
+export function projectTarget(args, cwd = process.cwd()) {
+  const { project, host } = parseInstallArgs(args);
+  return join(resolve(cwd, project), host === 'claude' ? '.claude' : '.agents', 'skills', 'local-dev-flow');
 }
 
 export async function installSkill(sourcePath, targetPath) {
@@ -45,7 +68,7 @@ export async function installSkill(sourcePath, targetPath) {
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   try {
     if (process.argv.slice(2).includes('--help')) {
-      console.log('用法：node scripts/install.mjs [--project <项目目录>]\n默认安装到当前项目 .agents/skills/local-dev-flow；不会修改全局 Codex 配置。');
+      console.log('用法：node scripts/install.mjs [--project <项目目录>] [--host codex|claude]\n默认安装到当前项目 .agents/skills/local-dev-flow；Claude Code 使用 .claude/skills/local-dev-flow；不会修改全局配置。');
       process.exit(0);
     }
     const target = projectTarget(process.argv.slice(2));

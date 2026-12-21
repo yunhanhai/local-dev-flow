@@ -23,7 +23,7 @@ export async function uninstallSkill(sourcePath, targetPath) {
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   try {
     if (process.argv.slice(2).includes('--help')) {
-      console.log('用法：node scripts/uninstall.mjs [--project <项目目录>]\n仅移除指向本仓库 Skill 的项目目录链接，保留源文件。');
+      console.log('用法：node scripts/uninstall.mjs [--project <项目目录>] [--host codex|claude]\n仅移除指向本仓库 Skill 的项目目录链接，保留源文件。');
       process.exit(0);
     }
     console.log(JSON.stringify(await uninstallSkill(source, projectTarget(process.argv.slice(2))), null, 2));

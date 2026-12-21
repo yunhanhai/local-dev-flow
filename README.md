@@ -28,11 +28,15 @@ node scripts/install.mjs --project /path/to/project
 
 Windows 路径包含空格时加引号。省略 `--project` 时使用命令当前目录。目标是项目内 `.agents/skills/local-dev-flow`，Windows 使用 junction，其他平台使用目录符号链接。来源保留在本仓库；同名普通目录、其他来源或失效链接会报告冲突。重复安装到同一来源不会创建副本。目标项目必须存在，不修改全局 Codex 配置、AGENTS.md 或其他 Skills。
 
+需要为 Claude Code 安装时增加 `--host claude`，目标会变为项目内 `.claude/skills/local-dev-flow`。两种宿主都只做项目级安装，默认不写入全局配置。
+
 链接引用本地源码，不是独立安装包；在试用中编辑来源会影响已链接项目。移动源码仓库前先停用链接：
 
 ```sh
 node scripts/uninstall.mjs --project /path/to/project
 ```
+
+Claude Code 的停用也要带上 `--host claude`。
 
 停用只移除仍指向本仓库的链接，保留源文件与其他项目内容。失效或指向其他位置的链接会拒绝处理，需要先核实来源。脚本不自动修改目标项目的 `.gitignore`；目录链接不适合当作可移植资源提交给别人。
 
@@ -44,7 +48,22 @@ $local-dev-flow 给现有订单列表增加状态筛选，保持现有搜索和�
 
 技能保留宿主的正常发现策略，是否自动选中取决于宿主。受限试用建议显式调用，便于判断行为；文件安装成功不等于新会话已经加载成功。
 
-其他支持 Agent Skills 的工具可以使用 `skills/local-dev-flow`，但本版本只在本地 Codex 目录布局上做安装验证，未宣称跨宿主验证通过。
+Claude Code 也可以使用同一份 `SKILL.md`，但本仓库不覆盖 `~/.claude/CLAUDE.md`、`~/.claude/rules` 或既有 Hooks。Windows 目标项目可以使用：
+
+```powershell
+node scripts/install.mjs --project "D:\path\to\project" --host claude
+```
+
+这会建立项目级 `.claude/skills/local-dev-flow` 链接。已有 `continuous-learning-v2`、`verification-loop` 等能力时，优先沿用它们，并仅在需要时显式调用 `$local-dev-flow`。Codex 仍使用默认的 `.agents/skills/local-dev-flow`。安装器目前验证了这两种项目级路径，不宣称自动修改或接管全局宿主配置。
+
+长期在同一项目中使用时，可以用本机自适应档案记录范围、验收和环境信号：
+
+```powershell
+node skills/local-dev-flow/scripts/adapt.mjs profile --project .
+node skills/local-dev-flow/scripts/adapt.mjs record --project . --focus verification --outcome partial
+```
+
+档案只保存任务焦点和结果，不采集聊天内容，不修改项目文件，也不向远端发送数据。见 [项目自适应档案](docs/adaptive-profile.md)。
 
 ## 项目结构
 
@@ -52,7 +71,7 @@ $local-dev-flow 给现有订单列表增加状态筛选，保持现有搜索和�
 docs/                   设计、历史审核与验证说明
 skills/local-dev-flow/   主流程、需求与证据参考
 scripts/                项目级安装与停用
-tests/                  安装、停用与只读磁盘盘点检查
+tests/                  安装、停用、只读磁盘盘点与自适应档案检查
 evals/                  隔离案例、验收器与比较方法
 ```
 
@@ -61,6 +80,7 @@ evals/                  隔离案例、验收器与比较方法
 ```sh
 node --test tests/install.test.mjs
 node --test tests/storage-report.test.mjs
+node --test tests/adaptive.test.mjs
 ```
 
 生成的测试工作区位于本仓库 `scratch/`，已被 Git 忽略。
