@@ -40,13 +40,12 @@ Claude Code 的停用也要带上 `--host claude`。
 
 停用只移除仍指向本仓库的链接，保留源文件与其他项目内容。失效或指向其他位置的链接会拒绝处理，需要先核实来源。脚本不自动修改目标项目的 `.gitignore`；目录链接不适合当作可移植资源提交给别人。
 
-安装后在目标项目的新会话确认宿主是否发现 Skill。显式调用形式为：
+安装后在目标项目的新会话确认宿主是否发现 Skill。显式调用形式按宿主区分：
 
-```text
-$local-dev-flow 给现有订单列表增加状态筛选，保持现有搜索和排序。
-```
+- Codex：`$local-dev-flow 给现有订单列表增加状态筛选，保持现有搜索和排序。`
+- Claude Code：`/local-dev-flow 给现有订单列表增加状态筛选，保持现有搜索和排序。`
 
-技能保留宿主的正常发现策略，是否自动选中取决于宿主。受限试用建议显式调用，便于判断行为；文件安装成功不等于新会话已经加载成功。
+详见 [Claude Code 使用](docs/Claude%20Code%E4%BD%BF%E7%94%A8.md)。技能保留宿主的正常发现策略，是否自动选中取决于宿主。受限试用建议显式调用，便于判断行为；文件安装成功不等于新会话已经加载成功。
 
 Claude Code 也可以使用同一份 `SKILL.md`，但本仓库不覆盖 `~/.claude/CLAUDE.md`、`~/.claude/rules` 或既有 Hooks。Windows 目标项目可以使用：
 
@@ -54,7 +53,7 @@ Claude Code 也可以使用同一份 `SKILL.md`，但本仓库不覆盖 `~/.clau
 node scripts/install.mjs --project "D:\path\to\project" --host claude
 ```
 
-这会建立项目级 `.claude/skills/local-dev-flow` 链接。已有 `continuous-learning-v2`、`verification-loop` 等能力时，优先沿用它们，并仅在需要时显式调用 `$local-dev-flow`。Codex 仍使用默认的 `.agents/skills/local-dev-flow`。安装器目前验证了这两种项目级路径，不宣称自动修改或接管全局宿主配置。
+这会建立项目级 `.claude/skills/local-dev-flow` 链接。已有 `continuous-learning-v2`、`verification-loop` 等能力时，优先沿用它们，并仅在需要时显式调用 `/local-dev-flow`。Codex 仍使用默认的 `.agents/skills/local-dev-flow`。安装器目前验证了这两种项目级路径，不宣称自动修改或接管全局宿主配置。
 
 长期在同一项目中使用时，可以用本机自适应档案记录范围、验收和环境信号：
 

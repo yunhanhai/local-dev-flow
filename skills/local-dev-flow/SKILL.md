@@ -53,18 +53,20 @@ license: MIT
 
 ## 用项目反馈改进后续任务
 
-如果同一项目已经积累了明确的任务结果，可先读取本地自适应档案：
+Skill 激活后，如果本地自适应脚本可用，先读取一次项目档案，把其中重复出现的 `partial` 或 `blocked` focus 当作本次调查和验收的优先提醒：
 
 ```bash
 node <skill-dir>/scripts/adapt.mjs profile --project .
 ```
 
-完成任务并有证据后，可以只记录焦点和结果：
+它只提供上下文，不替代源码、项目规则或用户要求；没有档案、档案损坏或脚本不可运行时继续正常流程。完成任务并有实际证据后，记录最相关的焦点和结果：
 
 ```bash
 node <skill-dir>/scripts/adapt.mjs record --project . --focus verification --outcome partial
 ```
 
-结果可用 `success`、`partial` 或 `blocked`。档案只保存在用户本机状态目录，不读聊天记录、不改项目文件、不联网。Claude Code 已有 `continuous-learning-v2` 时，它负责会话观察和 project-scoped instinct，本档案只补充开发验收信号，不安装 Hook 或替换全局规则。见 [项目自适应档案](../../docs/adaptive-profile.md)。
+结果可用 `success`、`partial` 或 `blocked`。只在本轮确实有证据时记录；关键检查未运行或失败时不能记录 `success`。档案只保存在用户本机状态目录，不读聊天记录、不改项目文件、不联网。它通过 Git `origin` 地址让同一项目的不同 worktree 共享信号。见 [项目自适应档案](../../docs/adaptive-profile.md)。
+
+Claude Code 已有其他学习或验证能力时，它们继续负责各自的观察与测试，本档案只补充开发焦点的结果信号；不安装 Hook，不替换全局规则。
 
 跨会话接续确有需要时，记录目标、决定、当前变化、验证和未决项；恢复前重新检查现状。后续提交、发布或工具安装按实际任务授权推进，不能由“流程完成”自动获得。
