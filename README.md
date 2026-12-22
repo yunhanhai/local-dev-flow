@@ -57,9 +57,20 @@ node scripts/install.mjs --project "D:\path\to\project" --host claude
 
 长期在同一项目中使用时，可以用本机自适应档案记录范围、验收和环境信号：
 
+在本仓库根目录运行源码脚本：
+
 ```powershell
 node skills/local-dev-flow/scripts/adapt.mjs profile --project .
 node skills/local-dev-flow/scripts/adapt.mjs record --project . --focus verification --outcome partial
+```
+
+如果已经安装到目标项目，从目标项目根目录运行对应的链接路径：
+
+```powershell
+# Claude Code
+node .claude/skills/local-dev-flow/scripts/adapt.mjs profile --project .
+# Codex
+node .agents/skills/local-dev-flow/scripts/adapt.mjs profile --project .
 ```
 
 档案只保存任务焦点和结果，不采集聊天内容，不修改项目文件，也不向远端发送数据。见 [项目自适应档案](docs/adaptive-profile.md)。
