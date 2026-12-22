@@ -21,6 +21,26 @@ node <skill-dir>/scripts/storage-report.mjs --project <repo-root> --json
 
 外部 Maven 本地仓库、托管快照存储只有确认路径后才用 `--extra <path>` 纳入。默认最多扫描 30 秒/50 万条目，未完成会明确标记；完整路径、链接处理与测量限制在报告中。大型目录可显式提高边界。`--check` 超预算、低空间或扫描不完整时返回 2，仅供调用者阻止下一条命令；绕过脚本的构建不受它约束。不要把报告当作安全删除清单。
 
+## 复用、复核与移除
+
+从项目规则确认活跃工作区和集成分支。新增前先检查能否在该工作区继续，或复用同一任务已有的检出。只有独立并行、冲突或明确的隔离验收需求才新增。合入主线后再次复核，避免长期保留临时检出。
+
+```sh
+node <skill-dir>/scripts/storage-report.mjs --project <active-root> --review --base main --json
+```
+
+`--base` 指定本地分支名并启用复核。省略时优先使用本机 `origin/HEAD` 对应的本地分支，其次使用唯一的 `main` 或 `master`。不联网刷新。`merged` 判断 HEAD 能否从本地主线到达。`outsideOrigin` 是本地 `origin/*` 跟踪引用未覆盖的提交数，无法证明远端当前状态。变更计数基于 Git 状态条目，目录可能折叠。`logicalBytes` 不含单列的共享 Git、嵌套根和跳过的链接。`null` 表示未知。时间和条目上限针对目录遍历，额外 Git 查询各有超时。复核不完整时 `--check` 也返回 2。
+
+| 分类 | 后续操作 |
+|---|---|
+| `keep` 保留 | 主工作区、活跃或锁定目录、进行中的 Git 操作、存在改动或有提交未合入或未被远端跟踪引用覆盖。先保全成果并完成原任务。 |
+| `review` 复核 | 检查忽略项、子模块、疑似托管路径、缺失的主线或远端引用、失效登记和扫描缺口。无法确认时保留。 |
+| `candidate` 清理候选 | 当前只读证据未发现上述阻碍。继续核实下列事项，不能直接批量删除。 |
+
+1. 逐个确认绝对路径、宿主归属与项目回退要求。查宿主任务、编辑器、构建和服务进程及占用，进程命令行未出现路径不能证明空闲。`managedHint` 仅提示常见 Codex 路径，不能证明其他目录由 Git 独立管理。
+2. 核对最新主线、推送情况和 HEAD，确认状态没有变化。按需用 `git -C <path> status --ignored --untracked-files=all` 复核折叠目录、独有文件和共享依赖。保全证据，不按目录年龄或分支名称判断。
+3. 按已有授权清理已不用且符合条件的普通检出，从其他工作区执行 `git worktree remove -- <absolute-path>`。不强制移除，不连带删除分支。托管检出只走宿主归档。若条件变化或宿主不可用则保留。完成后用 `git worktree list --porcelain` 和实际磁盘余量复核。
+
 ## Maven 的具体做法
 
 1. 使用项目既有 Maven Wrapper、settings 和依赖策略。查 POM、自定义 `build.directory`、profile、`.mvn/maven.config` 中的仓库/输出设置；读取用户 settings 仅限必要路径信息，不把凭据写入报告。

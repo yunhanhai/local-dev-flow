@@ -2,11 +2,11 @@
 
 面向已有本地代码仓库的轻量开发工作流。优先解决需求理解偏差、无关扩改和缺少验收证据造成的返工。
 
-当前已完成**修订实现与首轮隔离验证**，进入单项目试用；返工率或效率收益尚未证实。默认使用项目级安装；全局 Skill 入口保持停用。结果和限制见 [验证记录](docs/验证记录.md)：两组完整功能结果相当，尚未证明效率提升。
+支持在开发中的项目使用，默认安装到项目目录。全局入口由宿主自行配置。结果和限制见 [验证记录](docs/验证记录.md)：两组完整功能结果相当，尚未证明效率提升。
 
 流程依据见 [流程设计](docs/流程设计.md) 与 [整体审核与优化记录](docs/整体审核与优化记录.md)。`skills/local-dev-flow` 已落实修订，主入口保持简短，需求与验证细节按需读取。历史评审状态以各文档记录时间为准。
 
-原型采用 MIT 许可证，以 Agent Skill 表达流程。最终是否需要 Skill、安装器或插件，要在流程评审和后续受限验证后决定。
+本项目以 Agent Skill 提供开发流程和本地辅助脚本，采用 MIT 许可证。
 
 ## 覆盖什么
 
@@ -17,6 +17,16 @@
 - 交付前核对验收条件与本次差异，区分通过、失败和未运行的检查。
 - 简单改动直接执行，复杂工作按需留存计划，不默认创建流程文档。
 - 新增 worktree/快照或大型构建前检查磁盘预算，Maven 默认避免每轮全量 `clean install` 和重复依赖仓库；提供只读盘点，详见 [Maven 磁盘管理](docs/Maven磁盘管理.md)。
+
+## 新工作区与收尾复核
+
+在创建工作区之前或合并后，从本仓库根目录运行只读检查。将路径改为项目指定的活跃工作区，主线换成实际分支名。
+
+```sh
+node skills/local-dev-flow/scripts/storage-report.mjs --project /path/to/project --review --base main
+```
+
+报告按工作区列出逻辑大小、提交时间、合并状态、远端跟踪引用覆盖情况和本地改动。先复用当前工作区，确有隔离需求时再新增。清理候选仍需确认未运行、独有成果已保全和宿主归属。详见[工作区与构建预算](skills/local-dev-flow/references/storage.md)。
 
 ## 项目级安装与停用
 
@@ -73,7 +83,7 @@ node .claude/skills/local-dev-flow/scripts/adapt.mjs profile --project .
 node .agents/skills/local-dev-flow/scripts/adapt.mjs profile --project .
 ```
 
-档案只保存任务焦点和结果，不采集聊天内容，不修改项目文件，也不向远端发送数据。见 [项目自适应档案](docs/adaptive-profile.md)。
+本机档案记录任务焦点、结果、时间和 Skill 版本指纹，不采集聊天内容，不改项目文件，不联网。各焦点按近期结果排序，连续 3 次成功后解除旧提醒。用 `profile --json` 查看各版本同类任务的计数。见 [项目自适应档案](docs/adaptive-profile.md)。
 
 ## 项目结构
 
@@ -85,15 +95,13 @@ tests/                  安装、停用、只读磁盘盘点与自适应档案�
 evals/                  隔离案例、验收器与比较方法
 ```
 
-运行安装器检查：
+在仓库根目录运行全部测试。
 
 ```sh
-node --test tests/install.test.mjs
-node --test tests/storage-report.test.mjs
-node --test tests/adaptive.test.mjs
+node --test
 ```
 
-生成的测试工作区位于本仓库 `scratch/`，已被 Git 忽略。
+测试使用独立的临时目录或已忽略的 `scratch/`，结束时只移除本次生成的测试目录。
 
 ## 如何判断它有用
 

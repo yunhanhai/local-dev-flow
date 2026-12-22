@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { lstat, mkdir, mkdtemp, readFile, realpath, symlink, writeFile } from 'node:fs/promises';
+import { lstat, rm, mkdir, mkdtemp, readFile, realpath, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -10,6 +10,7 @@ import { uninstallSkill } from '../scripts/uninstall.mjs';
 const scratch = fileURLToPath(new URL('../scratch/', import.meta.url));
 await mkdir(scratch, { recursive: true });
 const workspace = await mkdtemp(join(scratch, 'install-tests-'));
+test.after(() => rm(workspace, { recursive: true, force: true }));
 
 async function fixture(name) {
   const root = join(workspace, name);

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { link, mkdir, mkdtemp, readFile, symlink, writeFile } from 'node:fs/promises';
+import { link, rm, mkdir, mkdtemp, readFile, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -9,6 +9,7 @@ import { inspectStorage, parseArgs } from '../skills/local-dev-flow/scripts/stor
 const scratch = fileURLToPath(new URL('../scratch/', import.meta.url));
 await mkdir(scratch, { recursive: true });
 const run = await mkdtemp(join(scratch, 'storage-tests-'));
+test.after(() => rm(run, { recursive: true, force: true }));
 const fixture = async name => { const path = join(run, name); await mkdir(path); return path; };
 
 test('counts nested Maven targets and saved artifacts without changing files', async () => {

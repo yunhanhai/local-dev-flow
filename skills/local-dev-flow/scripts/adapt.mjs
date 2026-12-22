@@ -1,13 +1,15 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { realpathSync } from 'node:fs';
-import { appendFile, mkdir, readFile, stat, unlink } from 'node:fs/promises';
+import { existsSync, realpathSync } from 'node:fs';
+import { appendFile, mkdir, readFile, readdir, stat, unlink } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 export const SKILL_NAME = 'local-dev-flow';
 export const STATE_VERSION = 1;
+const WINDOW = 6;
+const RECOVERY_STREAK = 3;
 export const OUTCOMES = ['success', 'partial', 'blocked'];
 
 export const FOCUS_RULES = Object.freeze({
@@ -106,12 +108,37 @@ async function readEvents(log) {
     try {
       const event = JSON.parse(line);
       if (!event || !Array.isArray(event.focus) || !OUTCOMES.includes(event.outcome)) throw new Error('invalid event');
+      if ((event.skill !== undefined && event.skill !== SKILL_NAME) || !event.focus.length ||
+          !event.focus.every(f => typeof f === 'string' && Object.hasOwn(FOCUS_RULES, f)) ||
+          (event.skill_version !== undefined && (typeof event.skill_version !== 'string' ||
+            !/^[a-z0-9]{1,32}$/i.test(event.skill_version)))) throw new Error('invalid record');
       events.push(event);
     } catch {
       ignoredLines += 1;
     }
   }
   return { events, ignoredLines };
+}
+
+// Fingerprint the installed skill, including copies without Git metadata.
+async function skillVersion() {
+  const root = dirname(dirname(fileURLToPath(import.meta.url)));
+  const digest = createHash('sha256');
+  const files = ['SKILL.md'];
+  for (const [dir, ext] of [['scripts', '.mjs'], ['references', '.md'], ['agents', '.yaml']]) {
+    const entries = await readdir(join(root, dir), { withFileTypes: true }).catch(error => {
+      if (error.code === 'ENOENT') return [];
+      throw error;
+    });
+    for (const entry of entries) {
+      if (entry.isFile() && entry.name.endsWith(ext)) files.push(dir + '/' + entry.name);
+    }
+  }
+  for (const file of files.sort()) {
+    const text = await readFile(join(root, file), 'utf8');
+    digest.update(file + '\0').update(text.replace(/\r\n/g, '\n') + '\0');
+  }
+  return digest.digest('hex').slice(0, 12);
 }
 
 export async function recordFeedback({ project = '.', focus = [], outcome, env = process.env, recordedAt } = {}) {
@@ -123,6 +150,7 @@ export async function recordFeedback({ project = '.', focus = [], outcome, env =
   const event = {
     version: STATE_VERSION,
     skill: SKILL_NAME,
+    skill_version: await skillVersion(),
     recorded_at: recordedAt || now(),
     focus: focuses,
     outcome,
@@ -135,39 +163,50 @@ export async function buildProfile({ project = '.', env = process.env } = {}) {
   const path = await ensureProject(project);
   const log = statePath(path, env);
   const { events, ignoredLines } = await readEvents(log);
-  const stats = Object.fromEntries(Object.keys(FOCUS_RULES).map((focus) => [focus, {
-    events: 0, success: 0, partial: 0, blocked: 0,
-  }]));
+  const stats = new Map(Object.keys(FOCUS_RULES).map(focus => [focus, []]));
+  const versions = new Map();
   for (const event of events) {
-    for (const focus of event.focus) {
-      if (!Object.hasOwn(stats, focus)) continue;
-      const item = stats[focus];
-      item.events += 1;
-      item[event.outcome] += 1;
+    const key = event.skill_version ?? 'legacy';
+    if (!versions.has(key)) versions.set(key, { skill_version: key, success: 0, partial: 0, blocked: 0, by_focus: {} });
+    const counts = versions.get(key);
+    counts[event.outcome]++; // Count each task once, even with multiple focuses.
+    for (const focus of new Set(event.focus)) {
+      stats.get(focus).push(event.outcome);
+      counts.by_focus[focus] ??= { success: 0, partial: 0, blocked: 0 };
+      counts.by_focus[focus][event.outcome]++;
     }
   }
 
   const priorities = [];
   const stable = [];
-  for (const [focus, item] of Object.entries(stats)) {
-    if (!item.events) continue;
-    const failures = item.partial + item.blocked;
-    const priority = item.blocked * 4 + item.partial * 2;
+  const weights = { success: 0, partial: 2, blocked: 4 };
+  for (const [focus, history] of stats) {
+    if (!history.length) continue;
+    const totals = { success: 0, partial: 0, blocked: 0 };
+    let streak = 0;
+    const recent = [];
+    for (const outcome of history) {
+      totals[outcome]++;
+      streak = outcome === 'success' ? streak + 1 : 0;
+      recent.push(outcome);
+      if (streak >= RECOVERY_STREAK) recent.length = 0; // A later regression starts fresh.
+      else if (recent.length > WINDOW) recent.shift();
+    }
+    const score = recent.reverse().reduce((sum, value, age) => sum + weights[value] * (WINDOW - age), 0);
+    const partial = recent.filter(value => value === 'partial').length;
+    const blocked = recent.filter(value => value === 'blocked').length;
     const row = {
-      focus,
-      events: item.events,
-      success: item.success,
-      partial: item.partial,
-      blocked: item.blocked,
-      priority: Math.round(priority * 100) / 100,
+      focus, events: history.length, ...totals, success_streak: streak,
+      recent_partial: partial, recent_blocked: blocked, repeated: partial + blocked >= 2,
+      priority: Math.round(score * 100 / WINDOW) / 100,
       next_step: FOCUS_RULES[focus][0],
       reference: FOCUS_RULES[focus][1],
     };
-    if (failures) priorities.push(row);
-    else if (item.success >= 2) stable.push(row);
+    if (score) priorities.push(row);
+    else if (streak >= 2) stable.push(row);
   }
-  priorities.sort((a, b) => b.priority - a.priority || b.events - a.events || a.focus.localeCompare(b.focus));
-  stable.sort((a, b) => b.success - a.success || a.focus.localeCompare(b.focus));
+  priorities.sort((a, b) => b.priority - a.priority || b.repeated - a.repeated || a.focus.localeCompare(b.focus));
+  stable.sort((a, b) => b.success_streak - a.success_streak || a.focus.localeCompare(b.focus));
   return {
     version: STATE_VERSION,
     skill: SKILL_NAME,
@@ -175,6 +214,7 @@ export async function buildProfile({ project = '.', env = process.env } = {}) {
     state_file: log,
     events: events.length,
     ignored_lines: ignoredLines,
+    versions: [...versions.values()],
     priorities: priorities.slice(0, 3),
     stable: stable.slice(0, 3),
   };
@@ -187,6 +227,7 @@ export function formatProfile(profile) {
     `已记录任务：${profile.events}`,
     '',
   ];
+  if (profile.ignored_lines) lines.push(`忽略了 ${profile.ignored_lines} 行无效记录，请先检查档案。`);
   if (!profile.events) {
     lines.push('还没有本地反馈。完成一次有明确证据的任务后，再记录 focus 和 outcome。');
     return lines.join('\n');
@@ -194,16 +235,21 @@ export function formatProfile(profile) {
   lines.push('## 下一步优先关注');
   if (profile.priorities.length) {
     for (const item of profile.priorities) {
-      lines.push(`- **${item.focus}**：${item.blocked} 次受阻，${item.partial} 次部分完成。${item.next_step}。阅读 \`${item.reference}\`。`);
+      lines.push(`- **${item.focus}** ${item.repeated ? '重复出现' : '近期'} ${item.recent_blocked} 次受阻，${item.recent_partial} 次部分完成。${item.next_step}。阅读 \`${item.reference}\`。`);
     }
   } else {
     lines.push('目前没有重复的部分完成或受阻信号，继续按任务证据验证。');
   }
   if (profile.stable.length) {
     lines.push('', '## 已稳定信号');
-    for (const item of profile.stable) lines.push(`- **${item.focus}**：连续记录 ${item.success} 次成功，仍需按当前任务复核。`);
+    for (const item of profile.stable) lines.push(`- **${item.focus}**：连续记录 ${item.success_streak} 次成功，仍需按当前任务复核。`);
   }
-  if (profile.ignored_lines) lines.push('', `忽略了 ${profile.ignored_lines} 行无法解析的本地记录。`);
+  if (profile.versions.length > 1) {
+    lines.push('', '## 各版本记录（成功 / 部分完成 / 受阻）');
+    for (const row of profile.versions) {
+      lines.push(`- ${row.skill_version}  ${row.success} / ${row.partial} / ${row.blocked}`);
+    }
+  }
   lines.push('', '这份档案只来自本机显式记录，不替代源码、项目规则或实际验收。');
   return lines.join('\n');
 }
@@ -264,6 +310,6 @@ async function cli(argv = process.argv.slice(2)) {
   }
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
+if (process.argv[1] && existsSync(process.argv[1]) && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
   process.exitCode = await cli();
 }
