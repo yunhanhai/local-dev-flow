@@ -2,7 +2,7 @@
 
 本项目以 Claude Code 的项目级 Skill 方式安装，不修改全局 `CLAUDE.md`、`~/.claude/rules` 或 Hooks。项目 Skill 目录是 `.claude/skills/<skill-name>/SKILL.md`；显式调用名通常来自目录名或 `SKILL.md` 的 `name` 字段。本 Skill 的调用名是 `/local-dev-flow`。
 
-## 安装最新版
+## 安装当前本地源码版本
 
 在本仓库根目录执行：
 
