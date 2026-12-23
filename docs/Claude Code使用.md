@@ -47,7 +47,7 @@ Claude Code 会从项目的 `.claude/skills/` 发现 Skill。项目级 Skill 在
 /reload-skills
 ```
 
-如果目录刚添加且当前会话仍未显示，也可重启 Claude Code，再检查：
+若当前 Claude Code 版本不识别 `/reload-skills`，关闭并重启 Claude Code，再用 `/skills` 检查。
 
 ```text
 /skills
