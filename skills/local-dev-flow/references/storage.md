@@ -41,6 +41,30 @@ node <skill-dir>/scripts/storage-report.mjs --project <active-root> --review --b
 2. 核对最新主线、推送情况和 HEAD，确认状态没有变化。按需用 `git -C <path> status --ignored --untracked-files=all` 复核折叠目录、独有文件和共享依赖。保全证据，不按目录年龄或分支名称判断。
 3. 按已有授权清理已不用且符合条件的普通检出，从其他工作区执行 `git worktree remove -- <absolute-path>`。不强制移除，不连带删除分支。托管检出只走宿主归档。若条件变化或宿主不可用则保留。完成后用 `git worktree list --porcelain` 和实际磁盘余量复核。
 
+## 临时文件与残留
+
+单进程临时文件用运行库的临时目录、测试清理回调或 finally，创建时即限定独占路径。长期证据、共享依赖、正式状态、备份与缓存单独保管。项目有自己的清理命令时先核对实际作用范围。跨进程任务在既有本机状态目录下为本次任务保存一份 UTF-8 清单，保存在仓库及待清理目录之外。
+
+```json
+{
+  "version": 1,
+  "project": "/work/project",
+  "entries": [{
+    "path": "/scratch/run-id",
+    "creator": "test-runner/run-id",
+    "purpose": "可再生成的测试夹具",
+    "active": true,
+    "inUse": null,
+    "rebuildable": true,
+    "evidence": "none"
+  }]
+}
+```
+
+用 `node <skill-dir>/scripts/storage-report.mjs --project <项目> --manifest <清单> --json` 查看 temporary。仅使用自己核实的本地清单，会读取登记目录的文件计算摘要。仅含小型可重建数据的独占目录适用。正式资料标记 protected 为 true。停写后将 active 设为 false，实际检查占用后再填写 inUse。需要保全的证据先留独立副本并核实内容，再将 evidence 设为 saved 并记录位置。核对首次盘点路径、内容、文件数和字节数后将 digest 记入对应条目，再次预览。内容变动须重新调查。
+
+active 和 protected 保留。review 逐项处理缺口。deletable 表示最近一次盘点符合条件，脚本只读，不能探测所有进程或授予删除权限。实际清理前由创建方再次确认边界、链接、内容及占用，在授权内按精确路径执行并检查残留，禁用通配和按年龄清理。删除被拒绝时在 refusal 记录原因，保留清单和原路径，禁止改换入口重试。已释放项目在本机报告中记录结果并从待处理清单移出。重复问题经脱敏复现后再改进流程和测试。
+
 ## Maven 的具体做法
 
 1. 使用项目既有 Maven Wrapper、settings 和依赖策略。查 POM、自定义 `build.directory`、profile、`.mvn/maven.config` 中的仓库/输出设置；读取用户 settings 仅限必要路径信息，不把凭据写入报告。

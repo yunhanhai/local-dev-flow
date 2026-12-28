@@ -12,6 +12,36 @@ const run = await mkdtemp(join(scratch, 'storage-tests-'));
 test.after(() => rm(run, { recursive: true, force: true }));
 const fixture = async name => { const path = join(run, name); await mkdir(path); return path; };
 
+test('temporary review requires a stable snapshot, evidence, idle owner and no refusal', async () => {
+  const project = await fixture('review-project');
+  const path = await fixture('review-temp');
+  const manifest = join(run, 'inventory.json');
+  const entry = { path, purpose: 'fixture', creator: 'suite', active: true };
+  const inspect = async () => {
+    await writeFile(manifest, JSON.stringify({ version: 1, project, entries: [entry] }));
+    const options = parseArgs(['--project', project, '--manifest', manifest]);
+    return (await inspectStorage(options)).temporary[0];
+  };
+  await writeFile(join(path, 'payload'), 'ab');
+  assert.equal((await inspect()).status, 'active');
+  Object.assign(entry, { active: false, rebuildable: true, evidence: 'none' });
+  const initial = await inspect();
+  assert.equal(initial.status, 'review');
+  entry.digest = initial.digest;
+  entry.inUse = false;
+  assert.equal((await inspect()).status, 'deletable');
+  entry.refusal = 'denied';
+  assert.equal((await inspect()).status, 'review');
+  delete entry.refusal;
+  await writeFile(join(path, 'payload'), 'cd');
+  assert.equal((await inspect()).status, 'review');
+  assert.equal(await readFile(join(path, 'payload'), 'utf8'), 'cd');
+  await link(join(path, 'payload'), join(path, 'shared'));
+  assert.match((await inspect()).reason, /硬链接/);
+  entry.path = project;
+  assert.equal((await inspect()).status, 'protected');
+});
+
 test('counts nested Maven targets and saved artifacts without changing files', async () => {
   const project = await fixture('maven');
   await mkdir(join(project, 'service', 'target'), { recursive: true });
