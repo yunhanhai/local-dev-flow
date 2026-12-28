@@ -83,6 +83,56 @@ test('installed directory link supports CLI record, profile and clear', async (t
   assert.equal(run('profile', '--json').events, 0);
 });
 
+test('a focused profile selects matching tasks before ranking and counts each task once', async t => {
+  const options = await fixture(t);
+  for (const focus of ['scope', 'environment', 'ambiguity']) {
+    await recordFeedback({ ...options, focus: [focus], outcome: 'blocked' });
+  }
+  await recordFeedback({ ...options, focus: ['storage', 'verification', 'scope'], outcome: 'partial' });
+  const full = await buildProfile(options);
+  assert.equal(full.events, 4);
+  assert.ok(!full.priorities.some(row => row.focus === 'storage'));
+
+  const filtered = await buildProfile({ ...options, focus: ['磁盘,verification', 'storage'] });
+  assert.equal(filtered.events, 1);
+  assert.deepEqual(filtered.priorities.map(row => row.focus), ['storage', 'verification']);
+  assert.equal(filtered.versions[0].partial, 1);
+  assert.equal(filtered.versions[0].blocked, 0);
+  assert.deepEqual(Object.keys(filtered.versions[0].by_focus).sort(), ['storage', 'verification']);
+  assert.equal((await buildProfile({ ...options, focus: ['existing-changes'] })).events, 0);
+  await assert.rejects(buildProfile({ ...options, focus: ['unknown'] }), /focus/);
+});
+
+test('CLI filters the profile and refuses unsupported filters before clearing any records', async t => {
+  const { project, env } = await fixture(t);
+  const script = fileURLToPath(new URL('../skills/local-dev-flow/scripts/adapt.mjs', import.meta.url));
+  const run = (...args) => JSON.parse(execFileSync(process.execPath, [script, ...args, '--project', project, '--json'], {
+    env, encoding: 'utf8', stdio: 'pipe',
+  }));
+  run('record', '--focus', 'scope', '--outcome', 'success');
+  run('record', '--focus', 'storage', '--outcome', 'blocked');
+  const before = await readFile(statePath(project, env));
+  assert.equal(run('profile', '--focus', 'storage').events, 1);
+  assert.throws(() => run('profile', '--outcome', 'partial'), { status: 2 });
+  assert.throws(() => run('clear', '--focus', 'storage'), { status: 2 });
+  assert.throws(() => run('clear', '--outcome', 'success'), { status: 2 });
+  assert.deepEqual(await readFile(statePath(project, env)), before);
+});
+
+test('record preserves a valid last line without a newline in a UTF-8 profile', async t => {
+  const options = await fixture(t);
+  const log = statePath(options.project, options.env);
+  await mkdir(join(log, '..'), { recursive: true });
+  const original = '\uFEFF' + JSON.stringify({ focus: ['storage'], outcome: 'partial' });
+  await writeFile(log, original);
+  await recordFeedback({ ...options, focus: ['storage'], outcome: 'blocked' });
+  assert.ok((await readFile(log, 'utf8')).startsWith(original + '\n'));
+  const profile = await buildProfile(options);
+  assert.equal(profile.events, 2);
+  assert.equal(profile.ignored_lines, 0);
+  assert.equal(profile.priorities[0].repeated, true);
+});
+
 test('recent incidents decay, recover and start fresh after three consecutive successes', async (t) => {
   const options = await fixture(t);
   const record = (outcome, focus = 'verification') => recordFeedback({ ...options, focus: [focus], outcome });

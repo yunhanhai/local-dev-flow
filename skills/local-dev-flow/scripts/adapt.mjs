@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, realpathSync } from 'node:fs';
-import { appendFile, mkdir, readFile, readdir, stat, unlink } from 'node:fs/promises';
+import { mkdir, open, readFile, readdir, stat, unlink } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -96,7 +96,7 @@ async function ensureProject(project) {
 async function readEvents(log) {
   let text;
   try {
-    text = await readFile(log, 'utf8');
+    text = (await readFile(log, 'utf8')).replace(/^\uFEFF/, '');
   } catch (error) {
     if (error.code === 'ENOENT') return { events: [], ignoredLines: 0 };
     throw error;
@@ -118,6 +118,23 @@ async function readEvents(log) {
     }
   }
   return { events, ignoredLines };
+}
+
+async function appendEvent(log, event) {
+  const file = await open(log, 'a+');
+  try {
+    const { size } = await file.stat();
+    let separator = '';
+    if (size) {
+      // An edited or imported JSONL file can end directly after a record.
+      const last = Buffer.alloc(1);
+      await file.read(last, 0, 1, size - 1);
+      if (last[0] !== 0x0a) separator = '\n';
+    }
+    await file.appendFile(separator + JSON.stringify(event) + '\n', 'utf8');
+  } finally {
+    await file.close();
+  }
 }
 
 // Fingerprint the installed skill, including copies without Git metadata.
@@ -155,22 +172,27 @@ export async function recordFeedback({ project = '.', focus = [], outcome, env =
     focus: focuses,
     outcome,
   };
-  await appendFile(log, `${JSON.stringify(event)}\n`, 'utf8');
+  await appendEvent(log, event);
   return { status: 'recorded', event, state_file: log };
 }
 
-export async function buildProfile({ project = '.', env = process.env } = {}) {
+export async function buildProfile({ project = '.', focus: requested = [], env = process.env } = {}) {
+  const selected = requested.length ? normaliseFocus(requested) : Object.keys(FOCUS_RULES);
   const path = await ensureProject(project);
   const log = statePath(path, env);
   const { events, ignoredLines } = await readEvents(log);
-  const stats = new Map(Object.keys(FOCUS_RULES).map(focus => [focus, []]));
+  const stats = new Map(selected.map(focus => [focus, []]));
   const versions = new Map();
+  let matched = 0;
   for (const event of events) {
+    const focuses = selected.filter(focus => event.focus.includes(focus));
+    if (!focuses.length) continue;
+    matched++;
     const key = event.skill_version ?? 'legacy';
     if (!versions.has(key)) versions.set(key, { skill_version: key, success: 0, partial: 0, blocked: 0, by_focus: {} });
     const counts = versions.get(key);
     counts[event.outcome]++; // Count each task once, even with multiple focuses.
-    for (const focus of new Set(event.focus)) {
+    for (const focus of focuses) {
       stats.get(focus).push(event.outcome);
       counts.by_focus[focus] ??= { success: 0, partial: 0, blocked: 0 };
       counts.by_focus[focus][event.outcome]++;
@@ -212,7 +234,8 @@ export async function buildProfile({ project = '.', env = process.env } = {}) {
     skill: SKILL_NAME,
     project: path,
     state_file: log,
-    events: events.length,
+    ...(requested.length ? { focus: selected } : {}),
+    events: matched,
     ignored_lines: ignoredLines,
     versions: [...versions.values()],
     priorities: priorities.slice(0, 3),
@@ -224,12 +247,13 @@ export function formatProfile(profile) {
   const lines = [
     '# Local Dev Flow project profile',
     `项目：${profile.project}`,
+    ...(profile.focus ? [`筛选焦点：${profile.focus.join('、')}`] : []),
     `已记录任务：${profile.events}`,
     '',
   ];
   if (profile.ignored_lines) lines.push(`忽略了 ${profile.ignored_lines} 行无效记录，请先检查档案。`);
   if (!profile.events) {
-    lines.push('还没有本地反馈。完成一次有明确证据的任务后，再记录 focus 和 outcome。');
+    lines.push(profile.focus ? '所选焦点还没有记录。' : '还没有本地反馈。完成一次有明确证据的任务后，再记录 focus 和 outcome。');
     return lines.join('\n');
   }
   lines.push('## 下一步优先关注');
@@ -275,16 +299,16 @@ export function parseArgs(args) {
     if (arg === '--project') {
       if (!rest[i + 1] || rest[i + 1].startsWith('--')) throw new Error('--project 需要目录');
       result.project = rest[++i];
-    } else if (arg === '--focus') {
+    } else if (arg === '--focus' && command !== 'clear') {
       if (!rest[i + 1] || rest[i + 1].startsWith('--')) throw new Error('--focus 需要值');
       result.focus.push(rest[++i]);
-    } else if (arg === '--outcome') {
+    } else if (arg === '--outcome' && command === 'record') {
       if (!rest[i + 1] || rest[i + 1].startsWith('--')) throw new Error('--outcome 需要值');
       result.outcome = rest[++i];
     } else if (arg === '--json') {
       result.json = true;
     } else {
-      throw new Error(`未知选项：${arg}`);
+      throw new Error(`${command} 未知选项：${arg}`);
     }
   }
   return result;
@@ -292,7 +316,9 @@ export function parseArgs(args) {
 
 async function cli(argv = process.argv.slice(2)) {
   if (argv.includes('--help') || argv.length === 0) {
-    console.log('用法：node adapt.mjs <record|profile|clear> [--project <项目目录>] [--focus <类别>] [--outcome success|partial|blocked] [--json]');
+    console.log('node adapt.mjs profile [--project <项目目录>] [--focus <类别,...>] [--json]');
+    console.log('node adapt.mjs record [--project <项目目录>] --focus <类别,...> --outcome success|partial|blocked');
+    console.log('node adapt.mjs clear [--project <项目目录>]  清空整个项目的本机档案');
     return 0;
   }
   try {

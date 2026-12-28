@@ -130,6 +130,27 @@ test('review of a non-repository cannot silently pass a check', async t => {
   assert.deepEqual(report.review.worktrees, []);
 });
 
+test('temporary review protects the other worktrees and their contents from a linked checkout', async t => {
+  const { project, add, root } = await fixture(t);
+  const active = add('active', '--detach');
+  const other = add('other', '--detach');
+  const target = join(other, 'target');
+  await mkdir(target);
+  await writeFile(join(target, 'app.jar'), 'keep');
+  const entries = [join(project, '.git', 'objects'), target].map(path => ({
+    path, creator: 'suite', purpose: 'fixture', active: false, inUse: false, rebuildable: true, evidence: 'none',
+  }));
+  const inspect = async manifest => {
+    await writeFile(manifest, JSON.stringify({ version: 1, project: active, entries }));
+    return inspectStorage({ project: active, manifest });
+  };
+  const report = await inspect(join(root, 'manifest.json'));
+  assert.deepEqual(report.temporary.map(row => row.status), ['protected', 'protected']);
+  assert.ok(report.temporary.every(row => row.digest === undefined));
+  assert.equal(await readFile(join(target, 'app.jar'), 'utf8'), 'keep');
+  await assert.rejects(inspect(join(project, 'manifest.json')), /清单/);
+});
+
 test('ambiguous baselines and Git operations do not yield cleanup candidates', async t => {
   const { project, add, review } = await fixture(t);
   const clean = add('topic', '-b', 'topic');

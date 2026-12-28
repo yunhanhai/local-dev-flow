@@ -9,6 +9,10 @@ function inside(parent, path) {
   return !isAbsolute(rest) && rest !== '..' && !rest.startsWith('..' + sep);
 }
 
+function overlaps(a, b) {
+  return inside(a, b) || inside(b, a);
+}
+
 // Observe the exact tree, including empty directories. Never follow aliases or
 // derive a delete command from a manifest. The owner controls the lifecycle.
 async function snapshot(root, limits) {
@@ -50,9 +54,11 @@ async function snapshot(root, limits) {
   return { files, bytes, digest: createHash('sha256').update(rows.sort().join('\n')).digest('hex') };
 }
 
-export async function reviewManifest(file, project, options) {
+export async function reviewManifest(file, project, options, git = { worktrees: [] }) {
+  const protectedRoots = [project, ...git.worktrees.map(tree => tree.path)];
+  if (git.commonDirectory) protectedRoots.push(git.commonDirectory);
   const location = await realpath(file);
-  if (inside(project, location)) throw new Error('临时清单须保存在项目外');
+  if (protectedRoots.some(root => inside(root, location))) throw new Error('临时清单须保存在项目所有工作区及共享 Git 目录外');
   const manifest = JSON.parse((await readFile(location, 'utf8')).replace(/^\uFEFF/, ''));
   if (manifest.version !== 1 || !isAbsolute(manifest.project) ||
       relative(project, await realpath(manifest.project)) || !Array.isArray(manifest.entries)) {
@@ -65,16 +71,17 @@ export async function reviewManifest(file, project, options) {
     const path = resolve(entry.path);
     const row = { path, creator: entry.creator, purpose: entry.purpose, status: 'review' };
     result.push(row);
-    if (entry.protected || dirname(path) === path || inside(path, project) || inside(project, path) ||
-        inside(path, location) || manifest.entries.some(other => other !== entry &&
-          (inside(path, other.path) || inside(other.path, path)))) {
+    if (entry.protected || dirname(path) === path || inside(path, location) ||
+        protectedRoots.some(root => overlaps(root, path)) ||
+        manifest.entries.some(other => other !== entry && overlaps(other.path, path))) {
       Object.assign(row, { status: 'protected', reason: '保留项或与其他目录重叠' });
-      continue;
-    }
-    if (entry.active === true) {
+    } else if (entry.active === true) {
       Object.assign(row, { status: 'active', reason: '任务仍在使用' });
-      continue;
+    } else if (entry.active !== false || entry.inUse === true) {
+      row.reason = '尚未确认停写或仍有占用';
     }
+    if (entry.refusal) row.reason = [row.reason, `保留拒绝记录 ${entry.refusal}`].filter(Boolean).join('，');
+    if (row.reason) continue;
     try {
       const info = await lstat(path);
       if (!info.isDirectory() || info.isSymbolicLink()) throw new Error('目录缺失或重定向');
@@ -83,8 +90,7 @@ export async function reviewManifest(file, project, options) {
       row.reason = error.code || error.message;
       continue;
     }
-    if (entry.refusal) row.reason = `保留拒绝记录 ${entry.refusal}`;
-    else if (entry.active !== false || entry.inUse !== false) row.reason = '停写或占用尚未核实';
+    if (entry.inUse !== false) row.reason = '占用尚未核实';
     else if (entry.rebuildable !== true || !['saved', 'none'].includes(entry.evidence)) row.reason = '需核实重建和证据保全';
     else if (entry.digest !== row.digest) row.reason = entry.digest ? '内容已变化' : '等待核对初始清单';
     else Object.assign(row, { status: 'deletable', reason: '清单匹配，执行前由创建者复核路径、权限与占用' });
