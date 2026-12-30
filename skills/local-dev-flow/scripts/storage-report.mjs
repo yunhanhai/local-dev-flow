@@ -6,6 +6,7 @@ import { pathToFileURL } from 'node:url';
 import { performance } from 'node:perf_hooks';
 import { reviewWorktrees, renderReview } from './worktree-review.mjs';
 import { reviewManifest } from './temporary-review.mjs';
+import { organizeStorage } from './storage-layout.mjs';
 
 const GiB = 1024 ** 3;
 const defaults = { budgetGiB: 40, maxWorktrees: 3, maxSeconds: 30, maxEntries: 500000 };
@@ -15,6 +16,10 @@ const categories = new Map([
   ['logs', 'logs'], ['coverage', 'reports'], ['node_modules', 'dependencies'],
   ['.m2', 'maven-repository'],
   ['snapshots', 'saved-snapshots'], ['backups', 'saved-snapshots'],
+  ['.local-runs', 'task-temporary'], ['.venv', 'dependencies'],
+  ['.next', 'build-output'], ['test-results', 'reports'], ['playwright-report', 'reports'],
+  ['__pycache__', 'tool-cache'], ['.pytest_cache', 'tool-cache'], ['.ruff_cache', 'tool-cache'],
+  ['.mypy_cache', 'tool-cache'], ['.cache', 'tool-cache'],
 ]);
 
 export function parseArgs(args) {
@@ -22,8 +27,8 @@ export function parseArgs(args) {
   const numeric = new Map([['--budget-gib', 'budgetGiB'], ['--max-worktrees', 'maxWorktrees'], ['--max-seconds', 'maxSeconds'], ['--max-entries', 'maxEntries']]);
   for (let i = 0; i < args.length; i++) {
     const flag = args[i];
-    if (flag === '--json' || flag === '--check' || flag === '--review') { options[flag.slice(2)] = true; continue; }
-    if (!['--project', '--extra', '--base', '--manifest', ...numeric.keys()].includes(flag)) throw new Error(`未知参数：${flag}`);
+    if (['--json', '--check', '--review', '--organize'].includes(flag)) { options[flag.slice(2)] = true; continue; }
+    if (!['--project', '--extra', '--base', '--manifest', '--compare', ...numeric.keys()].includes(flag)) throw new Error(`未知参数：${flag}`);
     const value = args[++i];
     if (!value || value.startsWith('--')) throw new Error(`${flag} 缺少参数`);
     if (flag === '--base') {
@@ -34,7 +39,8 @@ export function parseArgs(args) {
       const number = Number(value);
       if (!Number.isFinite(number) || number <= 0 || (['--max-worktrees', '--max-entries'].includes(flag) && !Number.isInteger(number))) throw new Error(`${flag} 必须是有效正数（计数需为整数）`);
       options[numeric.get(flag)] = number;
-    } else if (flag === '--manifest') options.manifest = resolve(value);
+    } else if (flag === '--compare') options.compare = resolve(value);
+    else if (flag === '--manifest') options.manifest = resolve(value);
     else if (flag === '--extra') options.extra.push(resolve(value));
     else options.project = resolve(value);
   }
@@ -175,11 +181,15 @@ export async function inspectStorage(input = {}) {
     report.temporary = await reviewManifest(options.manifest, project, options, git);
     if (report.temporary.some(item => item.status === 'review')) stopReasons.push('temporary-review');
   }
+  if (options.organize || options.compare) {
+    report.layout = await organizeStorage(report, allBuckets, options.compare);
+  }
   return report;
 }
 
 export function renderReport(report) {
   const size = bytes => {
+    if (bytes < 0) return '-' + size(-bytes);
     if (bytes < 1024) return `${bytes} B`;
     if (bytes < 1024 ** 2) return `${(bytes / 1024).toFixed(2)} KiB`;
     if (bytes < GiB) return `${(bytes / 1024 ** 2).toFixed(2)} MiB`;
@@ -200,6 +210,11 @@ export function renderReport(report) {
     `Git 登记工作区：${report.registeredWorktrees.available ? report.registeredWorktrees.worktrees.length : '未知/非 Git'}；跳过链接 ${report.counts.skippedLinks}`,
     ...(report.review ? renderReview(report.review, size) : []),
     ...summaries,
+    ...(report.layout ? [
+      '目录规划仅供复核，保持原位。文件去留由操作人逐项决定。',
+      ...report.layout.groups.map(g => `[${g.category}] ${size(g.logicalBytes)}${g.deltaBytes == null ? '' : ' 变化 ' + (g.deltaBytes > 0 ? '+' : '') + size(g.deltaBytes)}  ${g.advice}`),
+      ...report.layout.notes,
+    ] : []),
     ...(report.temporary || []).map(item => `[${item.status}] ${item.path}  ${item.reason}`),
     ...report.largestBuckets.map(x => `${size(x.logicalBytes)}  [${x.category}] ${x.path}`),
     ...report.warnings.map(x => `提示：${x}`),
@@ -211,6 +226,7 @@ export function renderReport(report) {
 if (process.argv[1] && existsSync(process.argv[1]) && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
   try {
     if (process.argv.includes('--help')) {
+      console.log('--organize 按用途汇总目录与保留建议。--compare <同范围旧报告.json> 同时比较变化，需旧报告也已启用 --organize。');
       console.log('--manifest <项目外清单.json> 只读复核本次任务登记的临时目录，文件变化或占用不明时保留。');
       console.log('用法：node storage-report.mjs --project <目录> [--extra <Maven仓库或快照目录>] [--json] [--check] [--review] [--base 本地主线]\n可选阈值：--budget-gib 40 --max-worktrees 3 --max-seconds 30 --max-entries 500000\n只读，不清理。--review 按工作区检查复用与清理条件。--base 指定本地主线并启用复核。--check 在超阈值、低空间或扫描不完整时退出 2；否则 0。参数/执行错误退出 1。');
     } else {

@@ -4,7 +4,7 @@ import { link, rm, mkdir, mkdtemp, readFile, symlink, writeFile } from 'node:fs/
 import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { inspectStorage, parseArgs } from '../skills/local-dev-flow/scripts/storage-report.mjs';
+import { inspectStorage, parseArgs, renderReport } from '../skills/local-dev-flow/scripts/storage-report.mjs';
 
 const scratch = fileURLToPath(new URL('../scratch/', import.meta.url));
 await mkdir(scratch, { recursive: true });
@@ -183,4 +183,55 @@ test('rejects unknown options, missing values and invalid bounds', () => {
     assert.throws(() => parseArgs(args));
   }
   assert.equal(parseArgs(['--max-worktrees', '2']).maxWorktrees, 2);
+});
+
+test('layout separates AI task output, dependencies and reports without touching project files', async () => {
+  const project = await fixture('layout');
+  for (const dir of ['.local-runs/trial/logs', '.venv/lib', 'playwright-report', '.next', '.pytest_cache', 'src']) {
+    await mkdir(join(project, dir), { recursive: true });
+    await writeFile(join(project, dir, 'sample'), 'demo');
+  }
+  const report = await inspectStorage(parseArgs(['--project', project, '--organize']));
+  assert.equal(report.layout.defaultDecision, 'keep');
+  assert.equal(report.logicalBytes, 24);
+  assert.equal(report.budgetedBytes, 20);
+  assert.deepEqual(report.roots[0].categoryBytes, {
+    'task-temporary': 4, dependencies: 4, reports: 4, 'build-output': 4, 'tool-cache': 4, 'source-and-other': 4,
+  });
+  assert.equal(report.layout.groups.length, 6);
+  assert.ok(report.layout.groups.every(x => x.advice && x.examples.length === 1));
+  assert.match(renderReport(report), /操作人逐项决定/);
+  assert.equal(await readFile(join(project, '.venv/lib/sample'), 'utf8'), 'demo');
+  assert.equal((await inspectStorage({ project })).layout, undefined);
+});
+
+test('comparison covers all buckets and accounts for new and disappeared categories', async () => {
+  const project = await fixture('growth');
+  for (let i = 1; i <= 25; i++) {
+    const path = join(project, String(i), 'target');
+    await mkdir(path, { recursive: true });
+    await writeFile(join(path, 'out'), 'a');
+  }
+  const log = join(project, 'logs');
+  await mkdir(log);
+  await writeFile(join(log, 'entry'), 'x'.repeat(2048));
+  const before = await inspectStorage({ project, organize: true });
+  const compare = join(run, 'complete.json');
+  await writeFile(compare, JSON.stringify(before));
+  await rm(join(log, 'entry'));
+  await writeFile(join(project, '25/target/out'), 'abc');
+  await writeFile(join(project, 'README.md'), 'demo');
+  const now = await inspectStorage(parseArgs(['--project', project, '--compare', compare]));
+  assert.deepEqual(now.layout.groups.map(g => [g.category, g.logicalBytes, g.deltaBytes]), [
+    ['source-and-other', 4, 4], ['build-output', 27, 2], ['logs', 0, -2048],
+  ]);
+  assert.equal(now.layout.groups[1].examples.length, 3);
+  assert.match(renderReport(now), /-2.00 KiB/);
+  await assert.rejects(inspectStorage({ project, compare, maxEntries: 1 }), /不完整/);
+  await assert.rejects(inspectStorage({ project: await fixture('other-scope'), compare }), /范围/);
+  await writeFile(compare, JSON.stringify({ ...before, complete: false }));
+  await assert.rejects(inspectStorage({ project, compare }), /不完整/);
+  await writeFile(compare, JSON.stringify({ ...before, logicalBytes: 0 }));
+  await assert.rejects(inspectStorage({ project, compare }), /合计/);
+  assert.throws(() => parseArgs(['--compare']), /缺少参数/);
 });
