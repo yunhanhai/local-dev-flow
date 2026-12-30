@@ -83,7 +83,10 @@ export async function inspectStorage(input = {}) {
     try {
       const path = await realpath(candidate.path);
       if (!(await lstat(path)).isDirectory()) throw new Error('不是目录');
-      if (!keys.has(path)) { keys.add(path); roots.push({ path, role: candidate.role, logicalBytes: null, complete: false }); }
+      if (!keys.has(path)) {
+        keys.add(path);
+        roots.push({ path, role: candidate.role, logicalBytes: null, categoryBytes: null, complete: false });
+      }
     } catch (error) { issues.push({ path: candidate.path, error: error.code || error.message }); }
   }
   const freeSpace = [];
@@ -102,6 +105,7 @@ export async function inspectStorage(input = {}) {
   for (const root of roots) {
     const initialIssues = issues.length;
     root.logicalBytes = 0;
+    root.categoryBytes = {};
     const stack = [{ path: root.path, category: root.role === 'workspace' ? 'source-and-other' : root.role, bucket: root.path }];
     while (stack.length && !limited) {
       const current = stack.pop();
@@ -121,6 +125,7 @@ export async function inspectStorage(input = {}) {
           } else if (info.isFile()) {
             counts.files++;
             root.logicalBytes += info.size;
+            root.categoryBytes[current.category] = (root.categoryBytes[current.category] ?? 0) + info.size;
             const key = `${current.category}\0${current.bucket}`;
             const bucket = buckets.get(key) || { path: current.bucket, category: current.category, logicalBytes: 0, files: 0 };
             bucket.logicalBytes += info.size;
@@ -167,19 +172,34 @@ export async function inspectStorage(input = {}) {
     if (!report.review.complete) stopReasons.push('incomplete-review');
   }
   if (options.manifest) {
-    report.temporary = await reviewManifest(options.manifest, project, options);
+    report.temporary = await reviewManifest(options.manifest, project, options, git);
     if (report.temporary.some(item => item.status === 'review')) stopReasons.push('temporary-review');
   }
   return report;
 }
 
 export function renderReport(report) {
-  const size = bytes => `${(bytes / GiB).toFixed(2)} GiB`;
+  const size = bytes => {
+    if (bytes < 1024) return `${bytes} B`;
+    if (bytes < 1024 ** 2) return `${(bytes / 1024).toFixed(2)} KiB`;
+    if (bytes < GiB) return `${(bytes / 1024 ** 2).toFixed(2)} MiB`;
+    return `${(bytes / GiB).toFixed(2)} GiB`;
+  };
+  const summaries = [];
+  for (const root of report.roots) {
+    if (root.role !== 'workspace' || !root.categoryBytes) continue;
+    const builds = root.categoryBytes['build-output'] ?? 0;
+    const snapshots = root.categoryBytes['saved-snapshots'] ?? 0;
+    if (builds || snapshots) {
+      summaries.push(`${root.complete ? '工作区合计' : '已扫描部分'}  构建产物 ${size(builds)}，快照与备份目录 ${size(snapshots)}  ${root.path}`);
+    }
+  }
   return [
     `只读磁盘盘点：${report.project}`,
     `扫描${report.complete ? '完整（在已说明的排除范围内）' : '不完整'}；逻辑大小 ${size(report.logicalBytes)}；预算项 ${size(report.budgetedBytes)}`,
     `Git 登记工作区：${report.registeredWorktrees.available ? report.registeredWorktrees.worktrees.length : '未知/非 Git'}；跳过链接 ${report.counts.skippedLinks}`,
     ...(report.review ? renderReview(report.review, size) : []),
+    ...summaries,
     ...(report.temporary || []).map(item => `[${item.status}] ${item.path}  ${item.reason}`),
     ...report.largestBuckets.map(x => `${size(x.logicalBytes)}  [${x.category}] ${x.path}`),
     ...report.warnings.map(x => `提示：${x}`),

@@ -73,7 +73,7 @@ node scripts/uninstall.mjs --project /path/to/your-project --host claude
 
 ## 自适应档案
 
-自适应档案是本机的显式反馈记录，不是会话采集器，也不会自动改写 Skill 或项目规则。任务完成并有证据后，可以在安装后的链接目录运行：
+自适应档案只记录本机显式反馈。在目标项目根目录查询档案，确认本次验证通过后再运行第二条命令记录成功。
 
 ```powershell
 node .claude/skills/local-dev-flow/scripts/adapt.mjs profile --project .

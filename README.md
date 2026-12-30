@@ -12,6 +12,7 @@
 
 - 读取相关代码后，用简短的需求理解、范围和验收方式开始功能改动。
 - 区分只做方案、只审查和实施请求，承接已有授权与最新限制。
+- 接续任务时对照上次目标和当前分支的新增提交。要求推送时逐个核对目标远端分支。
 - 仅对会改变结果的关键未知项提问；已有授权的实现持续推进。
 - 查看修改前的工作区状态，保留同文件和其他文件中的已有修改。
 - 交付前核对验收条件与本次差异，区分通过、失败和未运行的检查。
@@ -27,7 +28,7 @@
 node skills/local-dev-flow/scripts/storage-report.mjs --project /path/to/project --review --base main
 ```
 
-报告按工作区列出逻辑大小、提交时间、合并状态、远端跟踪引用覆盖情况和本地改动。先复用当前工作区，确有隔离需求时再新增。清理候选仍需确认未运行、独有成果已保全和宿主归属。详见[工作区与构建预算](skills/local-dev-flow/references/storage.md)。
+报告按工作区汇总构建产物、快照和备份目录，列出提交时间、合并状态、远端跟踪引用覆盖情况和本地改动。加 `--json` 可查看 `roots[].categoryBytes`，汇总覆盖已扫描的全部模块。先复用当前工作区，确有隔离需求时再新增。清理候选仍需确认未运行、独有成果已保全和宿主归属。临时目录清单的只读复核见[工作区与构建预算](skills/local-dev-flow/references/storage.md)。
 
 ## 项目级安装与停用
 
@@ -68,11 +69,11 @@ node scripts/install.mjs --project "D:\path\to\project" --host claude
 
 长期在同一项目中使用时，可以用本机自适应档案记录范围、验收和环境信号：
 
-在本仓库根目录运行源码脚本：
+在本仓库根目录运行源码脚本，将 `--project` 指向目标项目。
 
 ```powershell
-node skills/local-dev-flow/scripts/adapt.mjs profile --project .
-node skills/local-dev-flow/scripts/adapt.mjs record --project . --focus verification --outcome partial
+node skills/local-dev-flow/scripts/adapt.mjs profile --project /path/to/project
+node skills/local-dev-flow/scripts/adapt.mjs profile --project /path/to/project --focus storage,verification --json
 ```
 
 如果已经安装到目标项目，从目标项目根目录运行对应的链接路径：
@@ -84,7 +85,7 @@ node .claude/skills/local-dev-flow/scripts/adapt.mjs profile --project .
 node .agents/skills/local-dev-flow/scripts/adapt.mjs profile --project .
 ```
 
-本机档案记录任务焦点、结果、时间和 Skill 版本指纹，不采集聊天内容，不改项目文件，不联网。各焦点按近期结果排序，连续 3 次成功后解除旧提醒。用 `profile --json` 查看各版本同类任务的计数。见 [项目自适应档案](docs/adaptive-profile.md)。
+本机档案记录任务焦点、结果、时间和 Skill 版本指纹，不采集聊天内容，不改项目文件，不联网。各焦点按近期结果排序，连续 3 次成功后解除旧提醒。用 `profile --focus` 先筛选相关焦点再排序，加 `--json` 可查看各版本同类任务的计数。记录方式见[项目自适应档案](docs/adaptive-profile.md)。
 
 ## 项目结构
 
@@ -96,9 +97,10 @@ tests/                  安装、停用、只读磁盘盘点与自适应档案�
 evals/                  隔离案例、验收器与比较方法
 ```
 
-在仓库根目录运行全部测试。
+从仓库根目录进入 `tests` 再运行全部项目测试，避免 Node.js 同时执行 `scratch/` 里留存的演练用例。
 
 ```sh
+cd tests
 node --test
 ```
 

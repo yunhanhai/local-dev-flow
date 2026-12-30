@@ -28,10 +28,20 @@ test('temporary review requires a stable snapshot, evidence, idle owner and no r
   const initial = await inspect();
   assert.equal(initial.status, 'review');
   entry.digest = initial.digest;
+  entry.inUse = true;
+  const busy = await inspect();
+  assert.equal(busy.status, 'review');
+  assert.equal(busy.digest, undefined);
   entry.inUse = false;
   assert.equal((await inspect()).status, 'deletable');
   entry.refusal = 'denied';
-  assert.equal((await inspect()).status, 'review');
+  const refused = await inspect();
+  assert.equal(refused.status, 'review');
+  assert.equal(refused.digest, undefined);
+  assert.ok(refused.reason.includes(entry.refusal));
+  entry.path = join(run, 'missing');
+  assert.ok((await inspect()).reason.includes(entry.refusal));
+  entry.path = path;
   delete entry.refusal;
   await writeFile(join(path, 'payload'), 'cd');
   assert.equal((await inspect()).status, 'review');
@@ -40,6 +50,25 @@ test('temporary review requires a stable snapshot, evidence, idle owner and no r
   assert.match((await inspect()).reason, /硬链接/);
   entry.path = project;
   assert.equal((await inspect()).status, 'protected');
+});
+
+test('workspace totals include every module even when the largest directories list is truncated', async () => {
+  const project = await fixture('multi-module');
+  for (let i = 0; i < 24; i++) {
+    const target = join(project, `module-${i}`, 'target');
+    await mkdir(target, { recursive: true });
+    await writeFile(join(target, 'app.jar'), '1234');
+  }
+  await mkdir(join(project, 'snapshots'));
+  await writeFile(join(project, 'snapshots', 'backup'), 'abc');
+  await writeFile(join(project, 'pom.xml'), 'source');
+  const report = await inspectStorage({ project });
+  assert.equal(report.largestBuckets.length, 20);
+  assert.deepEqual(report.roots[0].categoryBytes, {
+    'build-output': 96, 'saved-snapshots': 3, 'source-and-other': 6,
+  });
+  assert.equal(report.budgetedBytes, 99);
+  assert.equal(report.logicalBytes, 105);
 });
 
 test('counts nested Maven targets and saved artifacts without changing files', async () => {

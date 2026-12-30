@@ -30,14 +30,22 @@ node scripts/install.mjs --project "D:\path\to\project" --host claude
 
 ## 命令
 
-从 Skill 目录运行：
+在目标项目根目录运行。以下示例使用 Codex 的安装路径，Claude Code 将 `.agents` 换成 `.claude`。从源码仓库运行时，用 `skills/local-dev-flow/scripts/adapt.mjs` 并将 `--project` 指向要查询的项目。
 
 ```powershell
-node scripts/adapt.mjs profile --project .
-node scripts/adapt.mjs record --project . --focus verification --outcome partial
-node scripts/adapt.mjs record --project . --focus scope,existing-changes --outcome success
-node scripts/adapt.mjs clear --project .
+node .agents/skills/local-dev-flow/scripts/adapt.mjs profile --project .
+node .agents/skills/local-dev-flow/scripts/adapt.mjs profile --project . --focus storage,verification --json
 ```
+
+`profile --focus` 先筛选再排序，适合检查全项目前三项以外的焦点。逗号分隔与重复传入均可。`events` 和各版本计数只包含至少命中一项的任务，同一任务计一次。`by_focus`、`priorities` 和 `stable` 只显示所选焦点。`ignored_lines` 仍统计整个档案里的无效行。
+
+按本次任务的实际结果记录一次。下面的命令适用于关键验证仅完成一部分的情况。
+
+```powershell
+node .agents/skills/local-dev-flow/scripts/adapt.mjs record --project . --focus verification --outcome partial
+```
+
+`clear --project <项目目录>` 会清空该项目共享的整份本机档案。`clear` 拒绝 `--focus` 和 `--outcome`，传入时退出码为 2，保留原档。
 
 可用 focus 为 `scope`、`verification`、`existing-changes`、`ambiguity`、`environment` 和 `storage`。脚本只写入用户状态目录：Windows 默认是 `%LOCALAPPDATA%\agent-skills\local-dev-flow\projects\`，其他平台使用 `$XDG_STATE_HOME/agent-skills/local-dev-flow/projects/`，未设置时为 `~/.local/state/...`。Codex 可在 `config.toml` 的 `[shell_environment_policy.set]` 中将 `AGENT_SKILL_STATE_DIR` 指向集中状态根目录，例如 `D:\myTool\agent-skills\state`。脚本会在其下按 Skill 名和项目哈希分开保存。
 
