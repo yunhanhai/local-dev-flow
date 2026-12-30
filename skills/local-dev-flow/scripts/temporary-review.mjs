@@ -18,6 +18,8 @@ async function snapshot(root, limits) {
   let files = 0;
   while (dirs.length) {
     const directory = dirs.pop();
+    const beforeDirectory = await lstat(directory);
+    if (!beforeDirectory.isDirectory() || beforeDirectory.isSymbolicLink()) throw new Error('目录缺失或重定向');
     if (relative(directory, await realpath(directory))) throw new Error('目录重定向');
     for await (const entry of await opendir(directory)) {
       if (--limits.entries < 0 || performance.now() > limits.deadline) throw new Error('盘点预算不足');
@@ -45,6 +47,12 @@ async function snapshot(root, limits) {
       rows.push(JSON.stringify([name, info.size, hash.digest('hex')]));
       bytes += info.size;
       files++;
+    }
+    const afterDirectory = await lstat(directory);
+    if (afterDirectory.ino !== beforeDirectory.ino ||
+        afterDirectory.ctimeMs !== beforeDirectory.ctimeMs ||
+        afterDirectory.mtimeMs !== beforeDirectory.mtimeMs) {
+      throw new Error('盘点期间有目录变化');
     }
   }
   return { files, bytes, digest: createHash('sha256').update(rows.sort().join('\n')).digest('hex') };
